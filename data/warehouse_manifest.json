@@ -1,0 +1,24 @@
+{
+  "updatedUtc": "2026-12-15T17:54:24.750324+00:00",
+  "stations": [
+    {
+      "stationId": "station-weather-selected-columns",
+      "stationName": "Weather-selected-columns",
+      "datasetName": "Weather-selected-columns.csv",
+      "sourcePath": "C:\\Users\\JAINS\\Downloads\\Stratus-weather-main\\Stratus-weather-main\\Weather-selected-columns.csv",
+      "sourceHash": "b83796db0fc8deea",
+      "sourceType": "Unlocated Historical IoT Sensor CSV",
+      "lat": null,
+      "lon": null,
+      "elevationM": null,
+      "timezone": "UTC (Unverified Local Sensor Clock)",
+      "ianaTimezone": null,
+      "climateZone": "",
+      "qualityScore": 33.0,
+      "monthsCovered": [
+        5,
+        7
+      ]
+    }
+  ]
+}

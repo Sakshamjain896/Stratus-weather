@@ -1,0 +1,6 @@
+{
+  "name": "Stratus Weather",
+  "description": "Real-time weather forecasting, 7-day temperature trends, interactive radar maps, severe weather alerts, and offline-ready accessibility.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

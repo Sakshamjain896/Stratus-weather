@@ -1,0 +1,129 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+    --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+    --text-scale: 1;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    font-size: calc(16px * var(--text-scale));
+    scroll-behavior: smooth;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  .font-display {
+    font-family: var(--font-display);
+  }
+
+  .font-mono-tabular {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Dark mode optical legibility compensation */
+  .dark body {
+    letter-spacing: 0.008em;
+  }
+
+  /* High-contrast accessibility mode */
+  html.high-contrast {
+    --hc-border: #0f172a;
+  }
+
+  html.high-contrast.dark {
+    --hc-border: #f8fafc;
+  }
+
+  html.high-contrast [data-surface="panel"] {
+    border-color: #0f172a;
+    border-width: 1.5px;
+  }
+
+  html.high-contrast.dark [data-surface="panel"] {
+    border-color: #e2e8f0;
+    border-width: 1.5px;
+    background-color: #020617;
+  }
+
+  html.high-contrast [data-muted="true"] {
+    color: #1e293b;
+  }
+
+  html.high-contrast.dark [data-muted="true"] {
+    color: #e2e8f0;
+  }
+
+  /* Respect OS reduced motion and in-app reduced motion toggle */
+  html.reduce-motion *,
+  html.reduce-motion *::before,
+  html.reduce-motion *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+
+  /* Accessible high-visibility focus rings */
+  :focus-visible {
+    outline: 2px solid #2563eb;
+    outline-offset: 2px;
+  }
+
+  .dark :focus-visible {
+    outline-color: #60a5fa;
+  }
+}
+
+/* Leaflet map container integration */
+.leaflet-container {
+  font-family: var(--font-sans);
+  background: #e2e8f0;
+  z-index: 1;
+}
+
+.dark .leaflet-container {
+  background: #0f172a;
+}
+
+.leaflet-control-attribution {
+  font-size: 10px !important;
+  background: rgba(255, 255, 255, 0.85) !important;
+  color: #334155 !important;
+}
+
+.dark .leaflet-control-attribution {
+  background: rgba(15, 23, 42, 0.85) !important;
+  color: #cbd5e1 !important;
+}
+
+.dark .leaflet-control-attribution a {
+  color: #93c5fd !important;
+}
+
+.stratus-dark-map-tiles {
+  filter: invert(100%) hue-rotate(180deg) brightness(90%) contrast(92%) saturate(75%);
+}
+
+.stratus-light-map-tiles {
+  filter: saturate(88%) contrast(98%);
+}
