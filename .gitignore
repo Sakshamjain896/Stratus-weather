@@ -1,12 +1,18 @@
-node_modules/
-build/
-dist/
-dev-dist/
-coverage/
+# Python
 __pycache__/
 *.py[cod]
+.venv/
+venv/
+
+# Generated builds
+dist/
+dev-dist/
+node_modules/
+
+# Temporary AI development artifacts
 .aistudio/
-.DS_Store
-*.log
-.env*
+
+# Credentials
+.env
+.env.*
 !.env.example
