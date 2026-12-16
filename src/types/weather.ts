@@ -1,6 +1,5 @@
 export type TempUnit = 'C' | 'F';
 export type ThemeMode = 'light' | 'dark' | 'system';
-export type TextScaleOption = 'standard' | 'large' | 'xlarge';
 export type WeatherMapLayer = 'precipitation_new' | 'temp_new' | 'wind_new' | 'clouds_new' | 'pressure_new';
 
 export type WeatherConditionCode =
@@ -23,6 +22,7 @@ export interface SavedLocation {
   lat: number;
   lon: number;
   isCurrentGps?: boolean;
+  isMapPoint?: boolean;
 }
 
 export interface CurrentWeather {
@@ -103,10 +103,9 @@ export interface WeatherDataPayload {
   hourly: HourlyForecastItem[];
   daily: DailyForecastItem[];
   alerts: WeatherAlert[];
-  provider: 'openweathermap' | 'open-meteo' | 'fallback';
+  provider: 'openweathermap' | 'open-meteo';
   owmTilesAvailable: boolean;
   fetchedAtIso: string;
-  isFromCache?: boolean;
 }
 
 export interface AlertPreferences {
@@ -116,13 +115,6 @@ export interface AlertPreferences {
   extremeHighTempC: number;
   extremeLowTempC: number;
   heavyRainThresholdPct: number;
-}
-
-export interface AccessibilityPreferences {
-  highContrast: boolean;
-  textScale: TextScaleOption;
-  reducedMotion: boolean;
-  showDataTableDefault: boolean;
 }
 
 export interface GeocodeResult {

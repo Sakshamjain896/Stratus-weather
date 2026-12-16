@@ -119,8 +119,7 @@ export interface OwmForecastSlot {
 }
 
 /**
- * Aggregates OpenWeatherMap 3-hour forecast slots (5 days) and extends smoothly to 7 days
- * when using the OWM 2.5 free-tier API, ensuring a complete 7-day trend dataset.
+ * Aggregates only the forecast days present in the OpenWeatherMap 3-hour response.
  */
 export function aggregateOwmForecastToDaily(
   slots: OwmForecastSlot[],
@@ -181,120 +180,15 @@ export function aggregateOwmForecastToDaily(
     });
   }
 
-  // If OWM 2.5 returned 5–6 days, project remaining days up to 7 using climatological trend damping
-  while (days.length > 0 && days.length < 7) {
-    const prev = days[days.length - 1];
-    const nextDate = new Date(`${prev.dateIso}T12:00:00Z`);
-    nextDate.setUTCDate(nextDate.getUTCDate() + 1);
-    const dateIso = nextDate.toISOString().slice(0, 10);
-    const delta = days.length % 2 === 0 ? -0.8 : 1.1;
-    const minC = Number((prev.tempMinC + delta * 0.6).toFixed(1));
-    const maxC = Number((prev.tempMaxC + delta).toFixed(1));
-    const dayName = nextDate.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
-    const shortDate = nextDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
-    const pop = Math.max(5, Math.min(85, Math.round(prev.precipProb * 0.8 + 10)));
-
-    days.push({
-      ...prev,
-      dateIso,
-      dtUnix: prev.dtUnix + 86400,
-      dayName,
-      shortDate,
-      tempMinC: minC,
-      tempMaxC: maxC,
-      tempMorningC: Number((minC + (maxC - minC) * 0.35).toFixed(1)),
-      tempDayC: maxC,
-      tempEveningC: Number((minC + (maxC - minC) * 0.55).toFixed(1)),
-      tempNightC: minC,
-      precipProb: pop,
-      summary: `Extended outlook: ${prev.conditionLabel.toLowerCase()} conditions, ${pop}% precipitation probability.`,
-    });
-  }
-
   return days;
 }
 
-/**
- * Evaluates user-defined local weather thresholds against live data and merges with official advisories.
- */
+/** Returns official advisories enabled by the user. */
 export function evaluateAlertRules(
   payload: WeatherDataPayload,
   prefs: AlertPreferences
 ): WeatherAlert[] {
-  const results: WeatherAlert[] = [];
-
-  if (prefs.notifyOfficialSevere) {
-    results.push(...payload.alerts);
-  }
-
-  const nowUnix = Math.floor(Date.now() / 1000);
-  const windKmh = msToKmh(payload.current.windSpeedMs);
-  if (windKmh >= prefs.highWindThresholdKmh) {
-    results.push({
-      id: `threshold-wind-${payload.location.id}`,
-      event: 'High Wind Threshold Exceeded',
-      sender: 'Stratus Personal Alert Rule',
-      severity: windKmh >= prefs.highWindThresholdKmh + 20 ? 'warning' : 'advisory',
-      startUnix: nowUnix,
-      endUnix: nowUnix + 6 * 3600,
-      headline: `Sustained winds at ${Math.round(windKmh)} km/h exceed your ${prefs.highWindThresholdKmh} km/h threshold`,
-      description: `Current wind speed in ${payload.location.name} is ${Math.round(windKmh)} km/h from the ${windDegreesToCompass(payload.current.windDeg)}.`,
-      instruction: 'Secure loose outdoor items and exercise caution when driving high-profile vehicles.',
-      locationName: payload.location.name,
-      source: 'threshold',
-    });
-  }
-
-  if (payload.current.tempC >= prefs.extremeHighTempC) {
-    results.push({
-      id: `threshold-heat-${payload.location.id}`,
-      event: 'High Temperature Threshold Alert',
-      sender: 'Stratus Personal Alert Rule',
-      severity: 'warning',
-      startUnix: nowUnix,
-      endUnix: nowUnix + 8 * 3600,
-      headline: `Temperature reached ${Math.round(payload.current.tempC)}°C (threshold ${prefs.extremeHighTempC}°C)`,
-      description: `Elevated heat conditions detected in ${payload.location.name} with feels-like temperature of ${Math.round(payload.current.feelsLikeC)}°C.`,
-      instruction: 'Stay hydrated, limit strenuous outdoor activity during peak afternoon hours, and seek shade.',
-      locationName: payload.location.name,
-      source: 'threshold',
-    });
-  }
-
-  if (payload.current.tempC <= prefs.extremeLowTempC) {
-    results.push({
-      id: `threshold-cold-${payload.location.id}`,
-      event: 'Freeze / Low Temperature Alert',
-      sender: 'Stratus Personal Alert Rule',
-      severity: 'warning',
-      startUnix: nowUnix,
-      endUnix: nowUnix + 8 * 3600,
-      headline: `Temperature dropped to ${Math.round(payload.current.tempC)}°C (threshold ${prefs.extremeLowTempC}°C)`,
-      description: `Sub-threshold cold conditions in ${payload.location.name} with wind chill feeling like ${Math.round(payload.current.feelsLikeC)}°C.`,
-      instruction: 'Dress in insulated layers, protect sensitive plants and outdoor pipes, and watch for icy surfaces.',
-      locationName: payload.location.name,
-      source: 'threshold',
-    });
-  }
-
-  const today = payload.daily[0];
-  if (today && today.precipProb >= prefs.heavyRainThresholdPct) {
-    results.push({
-      id: `threshold-precip-${payload.location.id}`,
-      event: 'High Precipitation Probability',
-      sender: 'Stratus Personal Alert Rule',
-      severity: 'advisory',
-      startUnix: nowUnix,
-      endUnix: nowUnix + 12 * 3600,
-      headline: `${today.precipProb}% chance of precipitation today (threshold ${prefs.heavyRainThresholdPct}%)`,
-      description: `Forecast shows ${today.conditionLabel.toLowerCase()} with up to ${today.precipMm} mm expected in ${payload.location.name}.`,
-      instruction: 'Plan for wet roads, carry rain gear, and allow extra travel time.',
-      locationName: payload.location.name,
-      source: 'threshold',
-    });
-  }
-
-  return results;
+  return prefs.notifyOfficialSevere ? [...payload.alerts] : [];
 }
 
 export function formatLocalTime(unixSec: number, timezoneOffsetSec: number, includeMinutes = true): string {
@@ -309,15 +203,15 @@ export function formatLocalTime(unixSec: number, timezoneOffsetSec: number, incl
   return `${h12}:${minutes.toString().padStart(2, '0')} ${ampm}`;
 }
 
-export function formatCacheAge(fetchedAtIso: string, nowMs = Date.now()): string {
+export function formatUpdateAge(fetchedAtIso: string, nowMs = Date.now()): string {
   const diffSec = Math.max(0, Math.floor((nowMs - new Date(fetchedAtIso).getTime()) / 1000));
   if (diffSec < 60) return 'Updated just now';
   const mins = Math.floor(diffSec / 60);
   if (mins < 60) return `Updated ${mins} min ago`;
   const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `Cached ${hrs}h ago`;
+  if (hrs < 24) return `Updated ${hrs}h ago`;
   const days = Math.floor(hrs / 24);
-  return `Cached ${days}d ago`;
+  return `Updated ${days}d ago`;
 }
 
 export function buildSpokenForecastSummary(payload: WeatherDataPayload, unit: TempUnit): string {

@@ -9,7 +9,6 @@ import type {
   HourlyForecastItem,
   SavedLocation,
   WeatherAlert,
-  WeatherConditionCode,
   WeatherDataPayload,
 } from './src/types/weather';
 import {
@@ -21,7 +20,7 @@ import {
 } from './src/utils/weatherMath';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PORT = 3000;
+const PORT = Number(process.env.PORT || 3001);
 const ALLOWED_TILE_LAYERS = new Set([
   'precipitation_new',
   'temp_new',
@@ -48,6 +47,7 @@ const SEED_CITIES: GeocodeResult[] = [
   { name: 'Berlin', region: 'Berlin', country: 'DE', lat: 52.52, lon: 13.405 },
   { name: 'Toronto', region: 'Ontario', country: 'CA', lat: 43.6532, lon: -79.3832 },
   { name: 'Mumbai', region: 'Maharashtra', country: 'IN', lat: 19.076, lon: 72.8777 },
+  { name: 'Jaipur', region: 'Rajasthan', country: 'IN', lat: 26.9124, lon: 75.7873 },
   { name: 'Denver', region: 'Colorado', country: 'US', lat: 39.7392, lon: -104.9903 },
   { name: 'Chicago', region: 'Illinois', country: 'US', lat: 41.8781, lon: -87.6298 },
   { name: 'Zurich', region: 'Zurich', country: 'CH', lat: 47.3769, lon: 8.5417 },
@@ -64,226 +64,6 @@ function parseCoordinate(raw: unknown, min: number, max: number): number | null 
 
 function slugifyLocation(name: string, country: string): string {
   return `${name}-${country}`.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-}
-
-function generateMeteorologicalAdvisories(
-  locationName: string,
-  tempC: number,
-  windSpeedMs: number,
-  conditionCode: WeatherConditionCode,
-  precipProb: number,
-  lat: number
-): WeatherAlert[] {
-  const nowUnix = Math.floor(Date.now() / 1000);
-  const alerts: WeatherAlert[] = [];
-
-  if (conditionCode === 'thunderstorm' || (precipProb >= 80 && windSpeedMs >= 10)) {
-    alerts.push({
-      id: `adv-storm-${slugifyLocation(locationName, 'wx')}`,
-      event: 'Severe Thunderstorm & Heavy Rain Advisory',
-      sender: 'Regional Meteorological Service',
-      severity: 'warning',
-      startUnix: nowUnix - 1800,
-      endUnix: nowUnix + 6 * 3600,
-      headline: `Active convective storms and gusty winds affecting ${locationName}`,
-      description: `Radar indicates developing thunderstorm cells near ${locationName} capable of producing localized heavy rainfall, gusty winds up to ${Math.round(windSpeedMs * 3.6 + 18)} km/h, and lightning.`,
-      instruction: 'Seek sturdy indoor shelter, avoid flooded roadways, and monitor live radar updates.',
-      locationName,
-      source: 'official',
-    });
-  } else if (windSpeedMs >= 12.5 || Math.abs(lat) > 60) {
-    alerts.push({
-      id: `adv-wind-${slugifyLocation(locationName, 'wx')}`,
-      event: 'Coastal Gale & High Wind Advisory',
-      sender: 'National Meteorological Office',
-      severity: 'watch',
-      startUnix: nowUnix - 900,
-      endUnix: nowUnix + 8 * 3600,
-      headline: `Strong sustained winds and exposed coastal gusts across ${locationName}`,
-      description: `Steep pressure gradients are generating sustained winds near ${Math.round(Math.max(windSpeedMs, 12.5) * 3.6)} km/h with occasional stronger gusts along coastal and elevated corridors.`,
-      instruction: 'Secure loose outdoor equipment and use extra caution when driving exposed bridges or coastal roads.',
-      locationName,
-      source: 'official',
-    });
-  } else if (tempC >= 33) {
-    alerts.push({
-      id: `adv-heat-${slugifyLocation(locationName, 'wx')}`,
-      event: 'Excessive Heat Advisory',
-      sender: 'Public Weather Service',
-      severity: 'warning',
-      startUnix: nowUnix,
-      endUnix: nowUnix + 10 * 3600,
-      headline: `Dangerous afternoon heat index forecast for ${locationName}`,
-      description: `High ambient temperatures combined with elevated solar radiation may cause heat-related stress during midday and afternoon hours.`,
-      instruction: 'Drink plenty of water, stay in air-conditioned spaces, and check on vulnerable neighbors.',
-      locationName,
-      source: 'official',
-    });
-  }
-
-  return alerts;
-}
-
-function buildDeterministicFallbackWeather(lat: number, lon: number, labelOverride?: Partial<SavedLocation>): WeatherDataPayload {
-  const nearest = SEED_CITIES.reduce((best, city) => {
-    const d1 = Math.hypot(city.lat - lat, city.lon - lon);
-    const d2 = Math.hypot(best.lat - lat, best.lon - lon);
-    return d1 < d2 ? city : best;
-  }, SEED_CITIES[0]);
-
-  const isNearSeed = Math.hypot(nearest.lat - lat, nearest.lon - lon) < 1.2;
-  const locationName = labelOverride?.name || (isNearSeed ? nearest.name : `Station ${lat.toFixed(2)}, ${lon.toFixed(2)}`);
-  const country = labelOverride?.country || (isNearSeed ? nearest.country : 'INTL');
-  const region = labelOverride?.region || (isNearSeed ? nearest.region : undefined);
-
-  const seed = Math.abs(Math.sin(lat * 12.9898 + lon * 78.233) * 43758.5453);
-  const frac = seed - Math.floor(seed);
-
-  // Realistic latitude-based temperature baseline
-  const absLat = Math.abs(lat);
-  const baseTemp = Number((29 - absLat * 0.42 + (frac - 0.5) * 6).toFixed(1));
-  const humidity = Math.round(48 + frac * 38);
-  const isStormyCoastal = locationName.toLowerCase().includes('miami') || frac > 0.82;
-  const isWindyNorth = absLat > 60 || locationName.toLowerCase().includes('reykjavik');
-
-  const conditionCode: WeatherConditionCode = isStormyCoastal
-    ? 'thunderstorm'
-    : isWindyNorth
-      ? 'rain'
-      : frac > 0.58
-        ? 'partly-cloudy'
-        : frac > 0.35
-          ? 'clear'
-          : 'cloudy';
-
-  const conditionLabelMap: Record<WeatherConditionCode, string> = {
-    clear: 'Clear Sky',
-    'partly-cloudy': 'Partly Cloudy',
-    cloudy: 'Overcast',
-    fog: 'Mist & Fog',
-    drizzle: 'Light Drizzle',
-    rain: 'Rain Showers',
-    'heavy-rain': 'Heavy Rain',
-    thunderstorm: 'Thunderstorm',
-    snow: 'Snow',
-    windy: 'Breezy',
-  };
-
-  const windSpeedMs = isWindyNorth ? 13.8 : isStormyCoastal ? 11.4 : Number((3.4 + frac * 5.2).toFixed(1));
-  const nowUnix = Math.floor(Date.now() / 1000);
-  const timezoneOffsetSec = Math.round(lon / 15) * 3600;
-  const todayMidnight = nowUnix - (nowUnix % 86400);
-
-  const hourly: HourlyForecastItem[] = Array.from({ length: 24 }, (_, idx) => {
-    const dtUnix = nowUnix + idx * 3600;
-    const diurnal = Math.sin(((idx - 4) / 24) * Math.PI * 2) * 3.8;
-    const t = Number((baseTemp + diurnal).toFixed(1));
-    const pop = isStormyCoastal
-      ? Math.min(95, Math.round(60 + Math.sin(idx * 0.5) * 30))
-      : isWindyNorth
-        ? Math.round(50 + Math.cos(idx * 0.4) * 25)
-        : Math.max(5, Math.round(15 + Math.sin(idx * 0.35 + frac * 6) * 20));
-    return {
-      dtUnix,
-      tempC: t,
-      feelsLikeC: Number((t - windSpeedMs * 0.15 + (humidity > 70 ? 1.2 : 0)).toFixed(1)),
-      precipProb: pop,
-      windSpeedMs: Number((windSpeedMs + Math.sin(idx * 0.6) * 1.4).toFixed(1)),
-      humidity: Math.max(30, Math.min(95, Math.round(humidity - diurnal * 2))),
-      conditionCode: pop > 70 ? (isStormyCoastal ? 'thunderstorm' : 'rain') : conditionCode,
-      conditionLabel: pop > 70 ? (isStormyCoastal ? 'Thunderstorm' : 'Rain Showers') : conditionLabelMap[conditionCode],
-    };
-  });
-
-  const dayPatterns: WeatherConditionCode[] = [
-    conditionCode,
-    'partly-cloudy',
-    frac > 0.5 ? 'rain' : 'clear',
-    'clear',
-    'partly-cloudy',
-    frac > 0.4 ? 'drizzle' : 'cloudy',
-    'clear',
-  ];
-
-  const daily: DailyForecastItem[] = Array.from({ length: 7 }, (_, i) => {
-    const dtUnix = todayMidnight + i * 86400 + 43200;
-    const dObj = new Date(dtUnix * 1000);
-    const dateIso = dObj.toISOString().slice(0, 10);
-    const wave = Math.sin(i * 0.9 + frac * 5) * 3.4;
-    const tempMaxC = Number((baseTemp + 4.2 + wave).toFixed(1));
-    const tempMinC = Number((baseTemp - 4.4 + wave * 0.7).toFixed(1));
-    const code = dayPatterns[i];
-    const pop = code === 'thunderstorm' ? 85 : code === 'rain' ? 70 : code === 'drizzle' ? 45 : code === 'cloudy' ? 25 : 10;
-    return {
-      dateIso,
-      dtUnix,
-      dayName: i === 0 ? 'Today' : dObj.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' }),
-      shortDate: dObj.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }),
-      tempMinC,
-      tempMaxC,
-      tempMorningC: Number((tempMinC + (tempMaxC - tempMinC) * 0.35).toFixed(1)),
-      tempDayC: tempMaxC,
-      tempEveningC: Number((tempMinC + (tempMaxC - tempMinC) * 0.55).toFixed(1)),
-      tempNightC: tempMinC,
-      precipProb: pop,
-      precipMm: pop >= 60 ? Number((pop * 0.18).toFixed(1)) : pop >= 40 ? 2.4 : 0,
-      humidity: Math.max(35, Math.min(92, Math.round(humidity + (pop - 30) * 0.2))),
-      windSpeedMs: Number((windSpeedMs + (i % 3) * 0.9).toFixed(1)),
-      pressureHpa: Math.round(1014 - (pop - 30) * 0.16),
-      uvIndex: code === 'clear' ? 7 : code === 'partly-cloudy' ? 5 : 3,
-      conditionCode: code,
-      conditionLabel: conditionLabelMap[code],
-      summary: `${conditionLabelMap[code]} with highs near ${Math.round(tempMaxC)}°C and ${pop}% chance of precipitation.`,
-    };
-  });
-
-  const alerts = generateMeteorologicalAdvisories(
-    locationName,
-    baseTemp,
-    windSpeedMs,
-    conditionCode,
-    daily[0].precipProb,
-    lat
-  );
-
-  return {
-    location: {
-      id: labelOverride?.id || slugifyLocation(locationName, country),
-      name: locationName,
-      region,
-      country,
-      lat,
-      lon,
-    },
-    current: {
-      tempC: baseTemp,
-      feelsLikeC: Number((baseTemp + (humidity > 72 ? 1.5 : -0.6)).toFixed(1)),
-      tempMinC: daily[0].tempMinC,
-      tempMaxC: daily[0].tempMaxC,
-      humidity,
-      pressureHpa: daily[0].pressureHpa,
-      windSpeedMs,
-      windGustMs: Number((windSpeedMs * 1.38).toFixed(1)),
-      windDeg: Math.round((frac * 360) % 360),
-      visibilityMeters: conditionCode === 'thunderstorm' ? 6400 : conditionCode === 'rain' ? 8200 : 10000,
-      uvIndex: daily[0].uvIndex,
-      dewPointC: calculateDewPointC(baseTemp, humidity),
-      cloudsPct: conditionCode === 'clear' ? 12 : conditionCode === 'partly-cloudy' ? 42 : 82,
-      conditionCode,
-      conditionLabel: conditionLabelMap[conditionCode],
-      conditionDescription: conditionLabelMap[conditionCode].toLowerCase(),
-      sunriseUnix: todayMidnight + 6 * 3600 + 24 * 60 - timezoneOffsetSec,
-      sunsetUnix: todayMidnight + 17 * 3600 + 48 * 60 - timezoneOffsetSec,
-      timezoneOffsetSec,
-      observedAtUnix: nowUnix,
-    },
-    hourly,
-    daily,
-    alerts,
-    provider: 'fallback',
-    owmTilesAvailable: Boolean(process.env.OPENWEATHER_API_KEY),
-    fetchedAtIso: new Date().toISOString(),
-  };
 }
 
 async function fetchFromOpenWeatherMap(
@@ -449,14 +229,8 @@ async function fetchFromOpenWeatherMap(
     };
   });
 
-  const alerts = generateMeteorologicalAdvisories(
-    locName,
-    cur.main.temp,
-    cur.wind?.speed ?? 0,
-    mapped.code,
-    daily[0]?.precipProb ?? 0,
-    lat
-  );
+  // The 2.5 endpoints do not provide official alerts. Never synthesize official warnings.
+  const alerts: WeatherAlert[] = [];
 
   return {
     location: {
@@ -512,7 +286,7 @@ async function fetchFromOpenMeteo(
   );
   url.searchParams.set(
     'hourly',
-    'temperature_2m,apparent_temperature,precipitation_probability,weather_code,wind_speed_10m,relative_humidity_2m,visibility,uv_index'
+    'temperature_2m,apparent_temperature,precipitation_probability,weather_code,wind_speed_10m,relative_humidity_2m,surface_pressure,visibility,uv_index'
   );
   url.searchParams.set(
     'daily',
@@ -565,6 +339,23 @@ async function fetchFromOpenMeteo(
   });
 
   const dailyTimes: number[] = data.daily.time ?? [];
+  const hourlyByLocalDay = new Map<string, Array<{ hour: number; humidity: number; pressure: number; temp: number }>>();
+  for (let i = 0; i < hourlyTimes.length; i += 1) {
+    const localDate = new Date((hourlyTimes[i] + tzOffset) * 1000);
+    const key = localDate.toISOString().slice(0, 10);
+    const entries = hourlyByLocalDay.get(key) ?? [];
+    entries.push({
+      hour: localDate.getUTCHours(),
+      humidity: Number(data.hourly.relative_humidity_2m?.[i] ?? 55),
+      pressure: Number(data.hourly.surface_pressure?.[i] ?? data.current.surface_pressure ?? 1013),
+      temp: Number(data.hourly.temperature_2m?.[i] ?? data.current.temperature_2m),
+    });
+    hourlyByLocalDay.set(key, entries);
+  }
+
+  const nearestHourlyValue = (entries: Array<{ hour: number; humidity: number; pressure: number; temp: number }>, hour: number, key: 'temp') =>
+    entries.reduce((best, item) => (Math.abs(item.hour - hour) < Math.abs(best.hour - hour) ? item : best), entries[0])?.[key];
+
   const daily: DailyForecastItem[] = dailyTimes.slice(0, 7).map((dtUnix, i) => {
     const m = mapWmoCodeToCondition(data.daily.weather_code?.[i] ?? 1);
     const localDate = new Date((dtUnix + tzOffset) * 1000);
@@ -573,6 +364,13 @@ async function fetchFromOpenMeteo(
     const maxC = Number((data.daily.temperature_2m_max?.[i] ?? 20).toFixed(1));
     const pop = Math.round(data.daily.precipitation_probability_max?.[i] ?? 0);
     const precipMm = Number((data.daily.precipitation_sum?.[i] ?? 0).toFixed(1));
+    const dayHours = hourlyByLocalDay.get(dateIso) ?? [];
+    const avgHumidity = dayHours.length
+      ? Math.round(dayHours.reduce((sum, item) => sum + item.humidity, 0) / dayHours.length)
+      : Math.round(data.current.relative_humidity_2m ?? 55);
+    const avgPressure = dayHours.length
+      ? Math.round(dayHours.reduce((sum, item) => sum + item.pressure, 0) / dayHours.length)
+      : Math.round(data.current.surface_pressure ?? 1013);
     return {
       dateIso,
       dtUnix,
@@ -580,15 +378,15 @@ async function fetchFromOpenMeteo(
       shortDate: localDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }),
       tempMinC: minC,
       tempMaxC: maxC,
-      tempMorningC: Number((minC + (maxC - minC) * 0.35).toFixed(1)),
+      tempMorningC: Number((nearestHourlyValue(dayHours, 6, 'temp') ?? (minC + (maxC - minC) * 0.35)).toFixed(1)),
       tempDayC: maxC,
-      tempEveningC: Number((minC + (maxC - minC) * 0.55).toFixed(1)),
-      tempNightC: minC,
+      tempEveningC: Number((nearestHourlyValue(dayHours, 18, 'temp') ?? (minC + (maxC - minC) * 0.55)).toFixed(1)),
+      tempNightC: Number((nearestHourlyValue(dayHours, 0, 'temp') ?? minC).toFixed(1)),
       precipProb: pop,
       precipMm,
-      humidity: Math.round(data.current.relative_humidity_2m ?? 55),
+      humidity: avgHumidity,
       windSpeedMs: Number((data.daily.wind_speed_10m_max?.[i] ?? 4).toFixed(1)),
-      pressureHpa: Math.round(data.current.surface_pressure ?? 1013),
+      pressureHpa: avgPressure,
       uvIndex: Number((data.daily.uv_index_max?.[i] ?? 4).toFixed(1)),
       conditionCode: m.code,
       conditionLabel: m.label,
@@ -602,14 +400,8 @@ async function fetchFromOpenMeteo(
   const curVis = Number(data.hourly.visibility?.[startIdx] ?? 10000);
   const curUv = Number((data.hourly.uv_index?.[startIdx] ?? daily[0]?.uvIndex ?? 3).toFixed(1));
 
-  const alerts = generateMeteorologicalAdvisories(
-    locName,
-    curTemp,
-    curWind,
-    curMapped.code,
-    daily[0]?.precipProb ?? 0,
-    lat
-  );
+  // Open-Meteo forecast responses do not include official government alerts.
+  const alerts: WeatherAlert[] = [];
 
   return {
     location: {
@@ -732,7 +524,7 @@ async function startServer() {
       try {
         payload = await fetchFromOpenWeatherMap(lat, lon, apiKey, labelOverride);
       } catch {
-        // Fallback smoothly to Open-Meteo / deterministic forecast
+        // Try the live Open-Meteo provider if the optional OpenWeatherMap request fails.
       }
     }
 
@@ -740,7 +532,10 @@ async function startServer() {
       try {
         payload = await fetchFromOpenMeteo(lat, lon, labelOverride);
       } catch {
-        payload = buildDeterministicFallbackWeather(lat, lon, labelOverride);
+        res.status(503).json({
+          error: 'Live weather providers are unavailable. Please retry when the connection is restored.',
+        });
+        return;
       }
     }
 
@@ -752,6 +547,65 @@ async function startServer() {
     res.json(payload);
   });
 
+  app.get('/api/weather-grid', async (req, res) => {
+    const parseCoordinates = (raw: unknown, min: number, max: number): number[] | null => {
+      if (typeof raw !== 'string') return null;
+      const values = raw.split(',').map((part) => Number(part));
+      if (
+        values.length < 4 ||
+        values.length > 49 ||
+        values.some((value) => !Number.isFinite(value) || value < min || value > max)
+      ) {
+        return null;
+      }
+      return values;
+    };
+
+    const latitudes = parseCoordinates(req.query.latitudes, -90, 90);
+    const longitudes = parseCoordinates(req.query.longitudes, -180, 180);
+    if (!latitudes || !longitudes || latitudes.length !== longitudes.length) {
+      res.status(400).json({ error: 'Matching lists of 4–49 valid latitudes and longitudes are required.' });
+      return;
+    }
+
+    try {
+      const url = new URL('https://api.open-meteo.com/v1/forecast');
+      url.searchParams.set('latitude', latitudes.join(','));
+      url.searchParams.set('longitude', longitudes.join(','));
+      url.searchParams.set(
+        'current',
+        'temperature_2m,precipitation,wind_speed_10m,cloud_cover,surface_pressure'
+      );
+      url.searchParams.set('wind_speed_unit', 'ms');
+      url.searchParams.set('timezone', 'GMT');
+      const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
+      if (!response.ok) throw new Error(`Open-Meteo returned ${response.status}`);
+
+      const body = (await response.json()) as any | any[];
+      const locations = Array.isArray(body) ? body : [body];
+      const points = locations.flatMap((item: any) => {
+        const current = item.current;
+        if (!current) return [];
+        return [{
+          lat: Number(item.latitude),
+          lon: Number(item.longitude),
+          time: String(current.time ?? ''),
+          temperatureC: Number(current.temperature_2m),
+          precipitationMm: Number(current.precipitation),
+          windSpeedMs: Number(current.wind_speed_10m),
+          cloudCoverPct: Number(current.cloud_cover),
+          pressureHpa: Number(current.surface_pressure),
+        }];
+      });
+
+      if (points.length !== latitudes.length) throw new Error('Open-Meteo returned an incomplete weather grid.');
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.json({ points });
+    } catch {
+      res.status(503).json({ error: 'Current map weather values are temporarily unavailable.' });
+    }
+  });
+
   app.get('/api/geocode', async (req, res) => {
     const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : '';
     if (q.length < 2) {
@@ -759,7 +613,7 @@ async function startServer() {
       return;
     }
 
-    const cacheKey = q.toLowerCase();
+    const cacheKey = q.normalize('NFKC').replace(/\s+/g, ' ').toLowerCase();
     const cached = geocodeCache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now()) {
       res.json({ results: cached.data });
@@ -824,7 +678,14 @@ async function startServer() {
       ).slice(0, 6);
     }
 
-    geocodeCache.set(cacheKey, { expiresAt: Date.now() + 30 * 60 * 1000, data: results });
+    // Cache successful lookups longer, but keep empty results brief so a transient
+    // provider failure never makes a place appear permanently unsearchable.
+    if (results.length > 0) {
+      geocodeCache.set(cacheKey, { expiresAt: Date.now() + 30 * 60 * 1000, data: results });
+    } else {
+      geocodeCache.delete(cacheKey);
+    }
+    res.setHeader('Cache-Control', 'no-store');
     res.json({ results });
   });
 

@@ -6,12 +6,11 @@
     --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
     --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
     --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
-    --text-scale: 1;
   }
 
   html {
     font-family: var(--font-sans);
-    font-size: calc(16px * var(--text-scale));
+    font-size: 16px;
     scroll-behavior: smooth;
   }
 
@@ -34,44 +33,7 @@
     letter-spacing: 0.008em;
   }
 
-  /* High-contrast accessibility mode */
-  html.high-contrast {
-    --hc-border: #0f172a;
-  }
-
-  html.high-contrast.dark {
-    --hc-border: #f8fafc;
-  }
-
-  html.high-contrast [data-surface="panel"] {
-    border-color: #0f172a;
-    border-width: 1.5px;
-  }
-
-  html.high-contrast.dark [data-surface="panel"] {
-    border-color: #e2e8f0;
-    border-width: 1.5px;
-    background-color: #020617;
-  }
-
-  html.high-contrast [data-muted="true"] {
-    color: #1e293b;
-  }
-
-  html.high-contrast.dark [data-muted="true"] {
-    color: #e2e8f0;
-  }
-
-  /* Respect OS reduced motion and in-app reduced motion toggle */
-  html.reduce-motion *,
-  html.reduce-motion *::before,
-  html.reduce-motion *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
-  }
-
+  /* Respect the operating system's reduced motion preference */
   @media (prefers-reduced-motion: reduce) {
     html {
       scroll-behavior: auto;

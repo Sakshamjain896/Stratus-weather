@@ -8,23 +8,19 @@ interface SevenDayTrendChartProps {
   daily: DailyForecastItem[];
   unit: TempUnit;
   locationName: string;
-  preferTableView: boolean;
-  highContrast: boolean;
+  loading?: boolean;
+  onRetry?: () => void;
 }
 
 export const SevenDayTrendChart: React.FC<SevenDayTrendChartProps> = ({
   daily,
   unit,
   locationName,
-  preferTableView,
-  highContrast,
+  loading = false,
+  onRetry,
 }) => {
   const [selectedIndex, setSelectedIndex] = useState(0);
-  const [viewMode, setViewMode] = useState<'chart' | 'table'>(preferTableView ? 'table' : 'chart');
-
-  React.useEffect(() => {
-    setViewMode(preferTableView ? 'table' : 'chart');
-  }, [preferTableView]);
+  const [viewMode, setViewMode] = useState<'chart' | 'table'>('chart');
 
   const safeIndex = Math.min(selectedIndex, Math.max(0, daily.length - 1));
   const selectedDay = daily[safeIndex];
@@ -72,7 +68,30 @@ export const SevenDayTrendChart: React.FC<SevenDayTrendChartProps> = ({
   }, [daily, unit]);
 
   if (daily.length === 0 || !selectedDay) {
-    return null;
+    return (
+      <section
+        id="trends"
+        aria-labelledby="seven-day-heading"
+        data-surface="panel"
+        className="rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
+      >
+        <div className="flex flex-col gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 id="seven-day-heading" className="font-display text-lg font-semibold text-slate-900 dark:text-white">
+              7-Day Forecast
+            </h2>
+            <p data-muted="true" className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+              {loading ? `Loading forecast for ${locationName}…` : `Forecast data for ${locationName} is temporarily unavailable.`}
+            </p>
+          </div>
+          {onRetry && !loading && (
+            <button type="button" onClick={onRetry} className="min-h-[40px] rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700">
+              Try again
+            </button>
+          )}
+        </div>
+      </section>
+    );
   }
 
   const weekMinC = Math.min(...daily.map((d) => d.tempMinC));
@@ -92,7 +111,7 @@ export const SevenDayTrendChart: React.FC<SevenDayTrendChartProps> = ({
       <div className="flex flex-col gap-3 border-b border-slate-200 px-6 py-4 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800">
         <div>
           <h2 id="seven-day-heading" className="font-display text-lg font-semibold text-slate-900 dark:text-white">
-            7-Day Temperature Trend
+            {daily.length}-Day Temperature Forecast
           </h2>
           <p data-muted="true" className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
             Daily highs, lows, and precipitation outlook for {locationName}
@@ -166,8 +185,8 @@ export const SevenDayTrendChart: React.FC<SevenDayTrendChartProps> = ({
               >
                 <defs>
                   <linearGradient id="tempBandGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#f59e0b" stopOpacity={highContrast ? '0.28' : '0.18'} />
-                    <stop offset="100%" stopColor="#2563eb" stopOpacity={highContrast ? '0.26' : '0.14'} />
+                    <stop offset="0%" stopColor="#f59e0b" stopOpacity="0.18" />
+                    <stop offset="100%" stopColor="#2563eb" stopOpacity="0.14" />
                   </linearGradient>
                 </defs>
 
@@ -231,7 +250,7 @@ export const SevenDayTrendChart: React.FC<SevenDayTrendChartProps> = ({
                   d={chartGeometry.highPath}
                   fill="none"
                   stroke="#d97706"
-                  strokeWidth={highContrast ? '3' : '2.25'}
+                  strokeWidth="2.25"
                   strokeLinecap="round"
                   strokeLinejoin="round"
                 />
@@ -239,10 +258,10 @@ export const SevenDayTrendChart: React.FC<SevenDayTrendChartProps> = ({
                   d={chartGeometry.lowPath}
                   fill="none"
                   stroke="#2563eb"
-                  strokeWidth={highContrast ? '3' : '2.25'}
+                  strokeWidth="2.25"
                   strokeLinecap="round"
                   strokeLinejoin="round"
-                  strokeDasharray={highContrast ? '6 3' : undefined}
+                  strokeDasharray="6 3"
                 />
 
                 {/* Interactive Data Points */}

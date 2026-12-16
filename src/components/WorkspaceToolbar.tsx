@@ -1,17 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Accessibility, Moon, Search, Sun, X } from 'lucide-react';
-import type { GeocodeResult, TempUnit, ThemeMode } from '../types/weather';
-import { PWAInstallButton } from './PWAInstallButton';
+import { Moon, Search, Sun, X } from 'lucide-react';
+import type { GeocodeResult, TempUnit } from '../types/weather';
 
 interface WorkspaceToolbarProps {
   unit: TempUnit;
   onUnitChange: (unit: TempUnit) => void;
-  themeMode: ThemeMode;
   resolvedDark: boolean;
   onToggleTheme: () => void;
   onSelectSearchResult: (result: GeocodeResult) => void;
-  onOpenAccessibility: () => void;
-  highContrastActive: boolean;
 }
 
 export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
@@ -20,8 +16,6 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
   resolvedDark,
   onToggleTheme,
   onSelectSearchResult,
-  onOpenAccessibility,
-  highContrastActive,
 }) => {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<GeocodeResult[]>([]);
@@ -29,8 +23,10 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
   const [loading, setLoading] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const containerRef = useRef<HTMLDivElement>(null);
+  const searchRequestRef = useRef(0);
 
   useEffect(() => {
+    const requestId = ++searchRequestRef.current;
     const trimmed = query.trim();
     if (trimmed.length < 2) {
       setResults([]);
@@ -44,9 +40,11 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
       try {
         const res = await fetch(`/api/geocode?q=${encodeURIComponent(trimmed)}`, {
           signal: controller.signal,
+          cache: 'no-store',
         });
         if (res.ok) {
           const data = (await res.json()) as { results: GeocodeResult[] };
+          if (requestId !== searchRequestRef.current) return;
           setResults(data.results ?? []);
           setActiveIndex(data.results?.length ? 0 : -1);
           setOpen(true);
@@ -54,7 +52,7 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
       } catch {
         // Ignore abort / offline errors gracefully
       } finally {
-        setLoading(false);
+        if (requestId === searchRequestRef.current) setLoading(false);
       }
     }, 220);
 
@@ -245,21 +243,6 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
             )}
           </button>
 
-          {/* Accessibility & Offline Settings Drawer Trigger */}
-          <button
-            type="button"
-            onClick={onOpenAccessibility}
-            className={`inline-flex min-h-[40px] items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-              highContrastActive
-                ? 'border-blue-600 bg-blue-50 text-blue-900 dark:border-blue-400 dark:bg-blue-950/60 dark:text-blue-200'
-                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800'
-            }`}
-          >
-            <Accessibility className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>Accessibility &amp; Offline</span>
-          </button>
-
-          <PWAInstallButton compact />
         </div>
       </div>
     </section>

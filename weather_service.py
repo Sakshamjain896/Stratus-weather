@@ -537,7 +537,7 @@ def _build_realtime_ml_section(
     h12_now = 12 if now.hour % 12 == 0 else now.hour % 12
     ampm_now = "PM" if now.hour >= 12 else "AM"
     live_overview = {
-        "title": "Live ML Station (CSV-Trained)",
+        "title": "Experimental CSV Model Estimate",
         "filename": filename,
         "dateIso": now.strftime("%Y-%m-%d"),
         "dateLabel": now.strftime("%d %b %Y"),

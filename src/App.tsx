@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, BellRing, ShieldAlert, WifiOff, X } from 'lucide-react';
+import { AlertTriangle, BellRing, ShieldAlert, X } from 'lucide-react';
 import type {
-  AccessibilityPreferences,
   AlertPreferences,
   GeocodeResult,
   SavedLocation,
@@ -10,34 +9,72 @@ import type {
   WeatherAlert,
   WeatherDataPayload,
 } from './types/weather';
-import { evaluateAlertRules, formatCacheAge } from './utils/weatherMath';
+import { evaluateAlertRules } from './utils/weatherMath';
 import {
-  clearWeatherCache,
-  getCachedWeather,
-  listCachedWeatherEntries,
-  loadAccessibilityPreferences,
   loadAlertPreferences,
-  loadSavedLocations,
+  loadActiveLocation,
   loadTempUnit,
   loadThemeMode,
-  persistAccessibilityPreferences,
   persistAlertPreferences,
-  persistSavedLocations,
+  persistActiveLocation,
   persistTempUnit,
   persistThemeMode,
-  readWeatherCacheMap,
-  saveWeatherToCache,
-} from './utils/offlineCache';
-import { useOnlineStatus } from './hooks/usePWAInstall';
+} from './utils/localPreferences';
+import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { useNotifications } from './hooks/useNotifications';
 import { Header } from './components/Header';
 import { WorkspaceToolbar } from './components/WorkspaceToolbar';
 import { CurrentWeatherHero } from './components/CurrentWeatherHero';
-import { SavedLocationsPanel } from './components/SavedLocationsPanel';
 import { SevenDayTrendChart } from './components/SevenDayTrendChart';
 import { InteractiveWeatherMap } from './components/InteractiveWeatherMap';
 import { SevereAlertsHub } from './components/SevereAlertsHub';
-import { AccessibilityOfflineDrawer } from './components/AccessibilityOfflineDrawer';
+
+interface CurrentPlaceResult {
+  name: string;
+  region?: string;
+  country: string;
+}
+
+async function resolveCurrentPlaceName(
+  lat: number,
+  lon: number,
+  fallback: CurrentPlaceResult
+): Promise<CurrentPlaceResult> {
+  const isCoordinateFallback = /^Location \(-?\d+(?:\.\d+)?,\s*-?\d+(?:\.\d+)?\)$/.test(fallback.name);
+  const needsLookup =
+    isCoordinateFallback ||
+    fallback.name === 'Current Location' ||
+    fallback.country === 'INTL' ||
+    fallback.country === 'LOCAL';
+  if (!needsLookup) return fallback;
+
+  try {
+    // This free endpoint is intended for browser geolocation and returns a city,
+    // locality, region, and country when the weather provider has no place name.
+    const url = new URL('https://api.bigdatacloud.net/data/reverse-geocode-client');
+    url.searchParams.set('latitude', String(lat));
+    url.searchParams.set('longitude', String(lon));
+    url.searchParams.set('localityLanguage', 'en');
+    const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(5000) });
+    if (!response.ok) return fallback;
+    const place = (await response.json()) as {
+      locality?: string;
+      city?: string;
+      principalSubdivision?: string;
+      countryCode?: string;
+    };
+    const name = place.locality?.trim() || place.city?.trim();
+    return name
+      ? {
+          name,
+          region: place.principalSubdivision?.trim() || undefined,
+          country: place.countryCode?.trim() || fallback.country,
+        }
+      : fallback;
+  } catch {
+    return fallback;
+  }
+}
 
 export default function App() {
   const isOnline = useOnlineStatus();
@@ -50,25 +87,15 @@ export default function App() {
     dismissToast,
   } = useNotifications();
 
-  const [savedLocations, setSavedLocations] = useState<SavedLocation[]>(() => loadSavedLocations());
-  const [activeLocation, setActiveLocation] = useState<SavedLocation>(() => loadSavedLocations()[0]);
+  const [activeLocation, setActiveLocation] = useState<SavedLocation>(() => loadActiveLocation());
   const [unit, setUnit] = useState<TempUnit>(() => loadTempUnit());
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => loadThemeMode());
   const [alertPrefs, setAlertPrefs] = useState<AlertPreferences>(() => loadAlertPreferences());
-  const [a11yPrefs, setA11yPrefs] = useState<AccessibilityPreferences>(() => loadAccessibilityPreferences());
-
-  const [weather, setWeather] = useState<WeatherDataPayload | null>(() =>
-    getCachedWeather(loadSavedLocations()[0].lat, loadSavedLocations()[0].lon)
-  );
-  const [cachedByKey, setCachedByKey] = useState<Record<string, WeatherDataPayload>>(() =>
-    readWeatherCacheMap()
-  );
+  const [weather, setWeather] = useState<WeatherDataPayload | null>(null);
   const [loading, setLoading] = useState<boolean>(!weather);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [locating, setLocating] = useState<boolean>(false);
-  const [precaching, setPrecaching] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [a11yDrawerOpen, setA11yDrawerOpen] = useState<boolean>(false);
   const [liveAnnouncement, setLiveAnnouncement] = useState<string>('');
 
   const resolvedDark = useMemo(() => {
@@ -77,16 +104,25 @@ export default function App() {
     return typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches;
   }, [themeMode]);
 
-  // Apply Dark Mode & Accessibility classes on <html>
+  // Apply the selected color theme on <html>
   useEffect(() => {
     const root = document.documentElement;
     root.classList.toggle('dark', resolvedDark);
-    root.classList.toggle('high-contrast', a11yPrefs.highContrast);
-    root.classList.toggle('reduce-motion', a11yPrefs.reducedMotion);
-    const scaleValue =
-      a11yPrefs.textScale === 'xlarge' ? '1.25' : a11yPrefs.textScale === 'large' ? '1.12' : '1';
-    root.style.setProperty('--text-scale', scaleValue);
-  }, [resolvedDark, a11yPrefs]);
+  }, [resolvedDark]);
+
+  // Clear an old bell-link fragment so the dashboard opens at the top after refresh.
+  useEffect(() => {
+    if (window.location.hash === '#alerts') {
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+  }, []);
+
+  // Keep only the last selected place so the app remembers its starting point,
+  // without maintaining a monitored locations list.
+  useEffect(() => {
+    persistActiveLocation(activeLocation);
+  }, [activeLocation]);
 
   const announce = useCallback((msg: string) => {
     setLiveAnnouncement('');
@@ -94,14 +130,12 @@ export default function App() {
   }, []);
 
   const fetchWeatherForLocation = useCallback(
-    async (loc: SavedLocation, options?: { forceRefresh?: boolean; silent?: boolean }) => {
-      if (!options?.silent) {
-        setErrorMessage(null);
-        if (weather) {
-          setRefreshing(true);
-        } else {
-          setLoading(true);
-        }
+    async (loc: SavedLocation, options?: { forceRefresh?: boolean }) => {
+      setErrorMessage(null);
+      if (weather) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
       }
 
       const params = new URLSearchParams({
@@ -121,34 +155,24 @@ export default function App() {
           ...data,
           location: {
             ...data.location,
+            name:
+              loc.isCurrentGps && /^Location \(-?\d+(?:\.\d+)?,\s*-?\d+(?:\.\d+)?\)$/.test(loc.name)
+                ? 'Current Location'
+                : data.location.name,
             id: loc.id || data.location.id,
             isCurrentGps: loc.isCurrentGps,
+            isMapPoint: loc.isMapPoint,
           },
-          isFromCache: false,
         };
-        saveWeatherToCache(normalized);
-        setCachedByKey(readWeatherCacheMap());
-        if (!options?.silent) {
-          setWeather(normalized);
-          setLoading(false);
-          setRefreshing(false);
-        }
+        setWeather(normalized);
+        setLoading(false);
+        setRefreshing(false);
         return normalized;
       } catch {
-        const fallbackCached = getCachedWeather(loc.lat, loc.lon);
-        if (!options?.silent) {
-          if (fallbackCached) {
-            setWeather(fallbackCached);
-            setErrorMessage(null);
-          } else {
-            setErrorMessage(
-              `Unable to fetch live weather for ${loc.name}. Connect to the internet or choose a previously cached city.`
-            );
-          }
-          setLoading(false);
-          setRefreshing(false);
-        }
-        return fallbackCached;
+        setErrorMessage(`Unable to load live weather for ${loc.name}. Check your connection and try again.`);
+        setLoading(false);
+        setRefreshing(false);
+        return null;
       }
     },
     [weather]
@@ -168,36 +192,19 @@ export default function App() {
     return () => window.clearInterval(interval);
   }, [activeLocation, isOnline, fetchWeatherForLocation]);
 
-  // Gently hydrate saved cities in background so sidebar & map pins have live offline-ready snapshots
-  useEffect(() => {
-    if (!isOnline) return;
-    const timer = window.setTimeout(async () => {
-      for (const loc of savedLocations.slice(0, 5)) {
-        const key = `${loc.lat.toFixed(2)},${loc.lon.toFixed(2)}`;
-        if (!readWeatherCacheMap()[key]) {
-          await fetchWeatherForLocation(loc, { silent: true });
-        }
-      }
-    }, 900);
-    return () => window.clearTimeout(timer);
-  }, [isOnline, savedLocations, fetchWeatherForLocation]);
-
-  // Evaluate official severe weather advisories + user custom alert thresholds
+  // Show official severe weather advisories supplied by the weather provider.
   const activeAlerts = useMemo<WeatherAlert[]>(() => {
     if (!weather) return [];
     return evaluateAlertRules(weather, alertPrefs);
   }, [weather, alertPrefs]);
 
-  // Dispatch severe weather alert notifications when location updates reveal severe warnings
+  // Notify for every newly active official alert.
   useEffect(() => {
-    if (!weather || activeAlerts.length === 0) return;
-    const severe = activeAlerts.find(
-      (a) => a.severity === 'warning' || a.severity === 'extreme' || a.severity === 'watch'
-    );
-    if (severe && (alertPrefs.pushEnabled || permission === 'granted')) {
-      void dispatchAlertNotification(severe, { allowBrowserPush: permission === 'granted' });
-    }
-  }, [activeAlerts, weather?.location.id, alertPrefs.pushEnabled, permission, dispatchAlertNotification]);
+    if (!weather || weather.location.isMapPoint || !alertPrefs.pushEnabled || activeAlerts.length === 0) return;
+    activeAlerts.forEach((alert) => {
+      void dispatchAlertNotification(alert, { allowBrowserPush: permission === 'granted' });
+    });
+  }, [activeAlerts, weather?.location.id, weather?.location.isMapPoint, alertPrefs.pushEnabled, permission, dispatchAlertNotification]);
 
   const handleUnitChange = (next: TempUnit) => {
     setUnit(next);
@@ -217,16 +224,6 @@ export default function App() {
     persistAlertPreferences(next);
   };
 
-  const handleUpdateA11yPrefs = (next: AccessibilityPreferences) => {
-    setA11yPrefs(next);
-    persistAccessibilityPreferences(next);
-  };
-
-  const handleSelectLocation = (loc: SavedLocation) => {
-    setActiveLocation(loc);
-    announce(`Loading weather for ${loc.name}, ${loc.country}.`);
-  };
-
   const handleSelectSearchResult = (res: GeocodeResult) => {
     const id = `${res.name}-${res.country}`.toLowerCase().replace(/[^a-z0-9]+/g, '-');
     const newLoc: SavedLocation = {
@@ -238,12 +235,6 @@ export default function App() {
       lon: res.lon,
     };
     setActiveLocation(newLoc);
-    setSavedLocations((prev) => {
-      if (prev.some((l) => l.id === id)) return prev;
-      const next = [newLoc, ...prev].slice(0, 8);
-      persistSavedLocations(next);
-      return next;
-    });
     announce(`Selected ${res.name}, ${res.country}.`);
   };
 
@@ -261,17 +252,20 @@ export default function App() {
         country: geo.country,
         lat,
         lon,
+        isMapPoint: true,
       };
       setActiveLocation(loc);
       announce(`Inspecting weather at ${loc.name}.`);
     } catch {
-      setActiveLocation({
+      const loc = {
         id: `map-${lat.toFixed(2)}-${lon.toFixed(2)}`,
         name: `Coords ${lat.toFixed(2)}, ${lon.toFixed(2)}`,
         country: 'INTL',
         lat,
         lon,
-      });
+        isMapPoint: true,
+      };
+      setActiveLocation(loc);
     }
   };
 
@@ -287,12 +281,18 @@ export default function App() {
         const lon = Number(pos.coords.longitude.toFixed(4));
         try {
           const res = await fetch(`/api/reverse-geocode?lat=${lat}&lon=${lon}`);
-          const geo = res.ok
+          const initialGeo = res.ok
             ? ((await res.json()) as { name: string; region?: string; country: string })
             : { name: 'Current Location', country: 'LOCAL' };
+          const geo = await resolveCurrentPlaceName(lat, lon, initialGeo);
+          // Reverse geocoders may only return their raw coordinate fallback.
+          // Keep those coordinates in the details, but use a readable label in the UI.
+          const locationName = /^Location \(-?\d+(?:\.\d+)?,\s*-?\d+(?:\.\d+)?\)$/.test(geo.name)
+            ? 'Current Location'
+            : geo.name;
           const gpsLoc: SavedLocation = {
             id: 'current-gps-location',
-            name: geo.name,
+            name: locationName,
             region: geo.region,
             country: geo.country,
             lat,
@@ -300,12 +300,6 @@ export default function App() {
             isCurrentGps: true,
           };
           setActiveLocation(gpsLoc);
-          setSavedLocations((prev) => {
-            const filtered = prev.filter((l) => !l.isCurrentGps);
-            const next = [gpsLoc, ...filtered].slice(0, 8);
-            persistSavedLocations(next);
-            return next;
-          });
           announce(`Updated forecast to your current location: ${gpsLoc.name}.`);
         } finally {
           setLocating(false);
@@ -321,29 +315,6 @@ export default function App() {
     );
   };
 
-  const handleRemoveLocation = (id: string) => {
-    setSavedLocations((prev) => {
-      const next = prev.filter((l) => l.id !== id);
-      if (next.length === 0) return prev;
-      persistSavedLocations(next);
-      if (activeLocation.id === id) {
-        setActiveLocation(next[0]);
-      }
-      return next;
-    });
-  };
-
-  const handleSaveCurrentLocation = () => {
-    if (!weather) return;
-    setSavedLocations((prev) => {
-      if (prev.some((l) => l.id === weather.location.id)) return prev;
-      const next = [weather.location, ...prev].slice(0, 8);
-      persistSavedLocations(next);
-      return next;
-    });
-    announce(`Saved ${weather.location.name} to monitored locations.`);
-  };
-
   const handleRequestNotificationPermission = async () => {
     const result = await requestPermission();
     if (result === 'granted') {
@@ -351,48 +322,6 @@ export default function App() {
       announce('Push notifications enabled for severe weather alerts.');
     }
   };
-
-  const handleSendTestAlert = async () => {
-    const locName = weather?.location.name || activeLocation.name;
-    const nowUnix = Math.floor(Date.now() / 1000);
-    const testAlert: WeatherAlert = {
-      id: `test-alert-${Date.now()}`,
-      event: 'Test Severe Weather Alert',
-      sender: 'Stratus Alert System',
-      severity: 'warning',
-      startUnix: nowUnix,
-      endUnix: nowUnix + 3600,
-      headline: `Severe weather push notifications are active for ${locName}.`,
-      description: `This is a verification alert confirming that location-specific severe advisories will reach you for ${locName}.`,
-      instruction: 'No action required — this is a system test notification.',
-      locationName: locName,
-      source: 'test',
-    };
-    await dispatchAlertNotification(testAlert, { force: true, allowBrowserPush: permission === 'granted' });
-    announce(`Test severe weather alert dispatched for ${locName}.`);
-  };
-
-  const handlePrecacheAll = async () => {
-    setPrecaching(true);
-    try {
-      for (const loc of savedLocations) {
-        await fetchWeatherForLocation(loc, { silent: true, forceRefresh: true });
-      }
-      setCachedByKey(readWeatherCacheMap());
-      announce(`Cached forecasts for all ${savedLocations.length} saved locations.`);
-    } finally {
-      setPrecaching(false);
-    }
-  };
-
-  const handleClearCache = () => {
-    clearWeatherCache();
-    setCachedByKey({});
-    announce('Cleared offline weather cache.');
-  };
-
-  const cachedEntries = useMemo(() => listCachedWeatherEntries(), [cachedByKey]);
-  const isCurrentSaved = savedLocations.some((l) => l.id === activeLocation.id);
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 transition-colors dark:bg-slate-950 dark:text-slate-100">
@@ -408,43 +337,14 @@ export default function App() {
         activeAlertCount={activeAlerts.length}
       />
 
-      {/* Workspace Control Bar (Search, °C/°F Toggle, Dark Mode, Accessibility & PWA Install) */}
+      {/* Workspace controls: search, temperature units, and theme */}
       <WorkspaceToolbar
         unit={unit}
         onUnitChange={handleUnitChange}
-        themeMode={themeMode}
         resolvedDark={resolvedDark}
         onToggleTheme={handleToggleTheme}
         onSelectSearchResult={handleSelectSearchResult}
-        onOpenAccessibility={() => setA11yDrawerOpen(true)}
-        highContrastActive={a11yPrefs.highContrast}
       />
-
-      {/* Offline Status Banner */}
-      {(!isOnline || weather?.isFromCache) && (
-        <div
-          role="status"
-          className="border-b border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-950 dark:border-amber-900/70 dark:bg-amber-950/50 dark:text-amber-200"
-        >
-          <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 sm:px-2 lg:px-4">
-            <div className="flex items-center gap-2">
-              <WifiOff className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>
-                <strong>Offline cache active:</strong> Showing stored forecast for{' '}
-                {weather?.location.name ?? activeLocation.name}
-                {weather ? ` (${formatCacheAge(weather.fetchedAtIso)})` : ''}.
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setA11yDrawerOpen(true)}
-              className="font-medium underline underline-offset-2 whitespace-nowrap shrink-0"
-            >
-              Manage Cache
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* Main Content Container */}
       <main id="main-content" className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
@@ -493,6 +393,7 @@ export default function App() {
                   {activeAlerts.length > 1 ? ` (+${activeAlerts.length - 1} more)` : ''}
                 </p>
                 <p className="mt-0.5 text-xs text-slate-700 dark:text-slate-300">
+                  Official alert ·{' '}
                   {activeAlerts[0].headline}
                 </p>
               </div>
@@ -506,92 +407,67 @@ export default function App() {
           </div>
         )}
 
-        {/* Loading Skeleton vs Full Populated Dashboard */}
+        {/* Keep forecast and map visible if the live feed is temporarily unavailable. */}
         {loading && !weather ? (
-          <div aria-busy="true" aria-label="Loading weather forecast" className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-            <div className="h-96 rounded-xl border border-slate-200 bg-white p-6 animate-pulse lg:col-span-8 dark:border-slate-800 dark:bg-slate-900" />
-            <div className="h-96 rounded-xl border border-slate-200 bg-white p-6 animate-pulse lg:col-span-4 dark:border-slate-800 dark:bg-slate-900" />
+          <div aria-busy="true" aria-label="Loading weather forecast" className="grid grid-cols-1 gap-6">
+            <div className="h-52 rounded-2xl border border-slate-200 bg-white p-6 animate-pulse dark:border-slate-800 dark:bg-slate-900" />
           </div>
         ) : weather ? (
-          <>
-            {/* Row 1: Current Weather Hero (8 cols) + Monitored Locations Rail (4 cols) */}
-            <div className="grid grid-cols-1 items-stretch gap-6 lg:grid-cols-12">
-              <div className="lg:col-span-8">
-                <CurrentWeatherHero
-                  weather={weather}
-                  unit={unit}
-                  refreshing={refreshing}
-                  onRefresh={() => void fetchWeatherForLocation(activeLocation, { forceRefresh: true })}
-                  isOnline={isOnline}
-                />
-              </div>
-              <div className="lg:col-span-4 flex flex-col">
-                <SavedLocationsPanel
-                  locations={savedLocations}
-                  activeLocationId={activeLocation.id}
-                  cachedByKey={cachedByKey}
-                  unit={unit}
-                  onSelectLocation={handleSelectLocation}
-                  onRemoveLocation={handleRemoveLocation}
-                  onSaveCurrentLocation={handleSaveCurrentLocation}
-                  isCurrentSaved={isCurrentSaved}
-                  currentLocationName={weather.location.name}
-                />
-              </div>
-            </div>
+          <CurrentWeatherHero
+            weather={weather}
+            unit={unit}
+            refreshing={refreshing}
+            onRefresh={() => void fetchWeatherForLocation(activeLocation, { forceRefresh: true })}
+            isOnline={isOnline}
+          />
+        ) : (
+          <section data-surface="panel" className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+            <h1 className="font-display text-xl font-semibold text-slate-900 dark:text-white">Weather for {activeLocation.name}</h1>
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Current conditions are unavailable right now. The forecast and map remain below.</p>
+            <button type="button" onClick={() => void fetchWeatherForLocation(activeLocation, { forceRefresh: true })} className="mt-4 min-h-[40px] rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700">Retry weather</button>
+          </section>
+        )}
 
-            {/* Row 2: 7-Day Temperature Trend Chart & Breakdown */}
-            <SevenDayTrendChart
-              daily={weather.daily}
-              unit={unit}
-              locationName={weather.location.name}
-              preferTableView={a11yPrefs.showDataTableDefault}
-              highContrast={a11yPrefs.highContrast}
-            />
+        <SevenDayTrendChart
+          daily={weather?.daily ?? []}
+          unit={unit}
+          locationName={weather?.location.name ?? activeLocation.name}
+          loading={loading && !weather}
+          onRetry={() => void fetchWeatherForLocation(activeLocation, { forceRefresh: true })}
+        />
 
-            {/* Row 3: Interactive Weather Map */}
-            <InteractiveWeatherMap
-              weather={weather}
-              savedLocations={savedLocations}
-              cachedByKey={cachedByKey}
-              unit={unit}
-              resolvedDark={resolvedDark}
-              onMapSelectCoords={handleMapSelectCoords}
-            />
+        <InteractiveWeatherMap
+          weather={weather}
+          location={weather?.location ?? activeLocation}
+          unit={unit}
+          resolvedDark={resolvedDark}
+          onMapSelectCoords={handleMapSelectCoords}
+        />
 
-            {/* Row 4: Severe Weather Alerts & Push Notification Hub */}
-            <SevereAlertsHub
-              alerts={activeAlerts}
-              locationName={weather.location.name}
-              timezoneOffsetSec={weather.current.timezoneOffsetSec}
-              unit={unit}
-              prefs={alertPrefs}
-              onUpdatePrefs={handleUpdateAlertPrefs}
-              permission={permission}
-              onRequestPermission={handleRequestNotificationPermission}
-              onSendTestAlert={() => void handleSendTestAlert()}
-              notificationHistory={notificationHistory}
-            />
-          </>
-        ) : null}
+        {weather && (
+          <SevereAlertsHub
+            alerts={activeAlerts}
+            locationName={weather.location.name}
+            timezoneOffsetSec={weather.current.timezoneOffsetSec}
+            prefs={alertPrefs}
+            weatherProvider={weather.provider}
+            onUpdatePrefs={handleUpdateAlertPrefs}
+            permission={permission}
+            onRequestPermission={handleRequestNotificationPermission}
+            notificationHistory={notificationHistory}
+          />
+        )}
       </main>
 
       {/* Quiet Editorial Footer */}
       <footer className="mt-10 border-t border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950">
         <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-6 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8 dark:text-slate-400">
           <p>
-            Stratus Weather · OpenWeatherMap API ready with offline PWA caching and WCAG AA/AAA accessibility controls.
+            Stratus Weather · Live local forecasts, hourly and weekly outlooks, interactive radar, and weather alerts.
           </p>
           <div className="flex items-center gap-4">
-            <button
-              type="button"
-              onClick={() => setA11yDrawerOpen(true)}
-              className="hover:text-slate-900 hover:underline dark:hover:text-white"
-            >
-              Accessibility &amp; Cache
-            </button>
             <a href="#alerts" className="hover:text-slate-900 hover:underline dark:hover:text-white">
-              Alert Rules
+              Weather Alerts
             </a>
           </div>
         </div>
@@ -626,18 +502,6 @@ export default function App() {
         </div>
       )}
 
-      {/* Accessibility & Offline Caching Drawer */}
-      <AccessibilityOfflineDrawer
-        open={a11yDrawerOpen}
-        onClose={() => setA11yDrawerOpen(false)}
-        prefs={a11yPrefs}
-        onUpdatePrefs={handleUpdateA11yPrefs}
-        isOnline={isOnline}
-        cachedEntries={cachedEntries}
-        onPrecacheAll={() => void handlePrecacheAll()}
-        precaching={precaching}
-        onClearCache={handleClearCache}
-      />
     </div>
   );
 }

@@ -464,15 +464,15 @@
       const press = fmtPress(c.pressure);
 
       const loc = live.loc;
-      const headingTxt = loc ? `${loc.name} · Live ML Station` : 'Live ML Station (CSV-Trained)';
+      const headingTxt = loc ? `${loc.name} · CSV Model Estimate` : 'Experimental CSV Model Estimate';
       const locMeta = loc ? `${loc.region} · ` : '';
       document.getElementById('current-weather-heading').textContent = headingTxt;
       document.getElementById('hero-meta').textContent =
-        `${locMeta}${bootstrap.filename} · Trained on ${bootstrap.validRows} rows · ${live.timeStr} · Live ML (No External API)`;
+        `${locMeta}${bootstrap.filename} · Trained on ${bootstrap.validRows} rows · ${live.timeStr} · Not live weather data`;
       const resetBtn = document.getElementById('btn-location-reset');
       if (resetBtn) resetBtn.classList.toggle('hidden', !loc);
       const badge = document.getElementById('live-mode-badge');
-      if (badge) badge.textContent = '● LIVE ML';
+      if (badge) badge.textContent = 'MODEL DEMO';
       document.getElementById('current-temp-value').textContent = fmtTemp(c.tem, false);
       document.getElementById('current-temp-unit').textContent = state.unit;
       document.getElementById('hero-condition-desc').textContent = live.solar.label;
@@ -497,7 +497,7 @@
       document.getElementById('m-co2-sub').textContent = c.co2 >= 500 ? 'Elevated (>500)' : 'Ambient baseline';
 
       const intervalsHead = document.getElementById('intervals-heading');
-      if (intervalsHead) intervalsHead.textContent = 'Next 24 Hours (Live ML Forecast)';
+      if (intervalsHead) intervalsHead.textContent = 'Next 24 Hours (Experimental CSV Estimate)';
       const intervalsSub = document.getElementById('intervals-sub');
       if (intervalsSub) intervalsSub.textContent = 'Predicted hourly conditions from trained CSV Ridge models';
 
@@ -605,10 +605,10 @@
     if (!container || !dailyList.length) return;
 
     document.getElementById('seven-day-heading').textContent =
-      state.mode === 'live' ? '7-Day ML Temperature Trend' : 'Daily CSV Temperature Trend';
+      state.mode === 'live' ? '7-Day CSV Model Estimate' : 'Daily CSV Temperature Trend';
     document.getElementById('trend-subtitle').textContent =
       state.mode === 'live'
-        ? 'Predicted highs, lows, and humidity across the next 7 days from trained CSV Ridge models'
+        ? 'Experimental pattern inferred from historical sensor rows; not a city weather forecast'
         : `Daily highs, lows, and average humidity across ${dailyList.length} recorded days in ${bootstrap.filename}`;
 
     const width = 760, height = 244;
@@ -952,7 +952,7 @@
     if (state.mode === 'live') {
       const live = buildLiveStateNow();
       if (!live) return [];
-      const locLabel = live.loc ? live.loc.name : 'Live ML Station';
+      const locLabel = live.loc ? live.loc.name : 'CSV Model Estimate';
       const out = [];
       const c = live.cur;
       const windKmh = c.wind_speed * 3.6;
@@ -960,7 +960,7 @@
         out.push({
           id: 'live-heat',
           event: 'ML Forecast High Heat Advisory',
-          sender: 'Live ML Forecaster',
+          sender: 'CSV Model Estimate',
           severity: 'warning',
           headline: `Predicted today high ${fmtTemp(live.tempMaxC)} exceeds ${fmtTemp(p.extremeHighTempC)}`,
           description: `Diurnal Ridge model trained on ${bootstrap.filename} expects peak afternoon heat.`,
@@ -971,7 +971,7 @@
         out.push({
           id: 'live-low',
           event: 'ML Forecast Overnight Cooling',
-          sender: 'Live ML Forecaster',
+          sender: 'CSV Model Estimate',
           severity: 'advisory',
           headline: `Predicted today low ${fmtTemp(live.tempMinC)} dips below ${fmtTemp(p.extremeLowTempC)}`,
           description: 'Overnight radiative cooling predicted by CSV diurnal model.',
@@ -982,7 +982,7 @@
         out.push({
           id: 'live-wind',
           event: 'ML Wind Threshold Exceeded',
-          sender: 'Live ML Forecaster',
+          sender: 'CSV Model Estimate',
           severity: 'advisory',
           headline: `Predicted wind ${Math.round(windKmh)} km/h exceeds ${p.highWindThresholdKmh} km/h`,
           description: `Predicted wind direction ${c.wind_direction}.`,
@@ -993,7 +993,7 @@
         out.push({
           id: 'live-pm25',
           event: 'ML Elevated PM2.5 Advisory',
-          sender: 'Live ML Forecaster',
+          sender: 'CSV Model Estimate',
           severity: 'warning',
           headline: `Predicted PM2.5 ${c.pm2_5} µg/m³ exceeds ${p.pm25Threshold} µg/m³`,
           description: 'Particulate forecast based on diurnal CSV air quality pattern.',
@@ -1073,7 +1073,7 @@
     });
     document.getElementById('toast-title').textContent = title;
     document.getElementById('toast-desc').textContent = body;
-    document.getElementById('toast-meta').textContent = state.mode === 'live' ? 'Live ML model evaluation' : 'Evaluated from local CSV';
+    document.getElementById('toast-meta').textContent = state.mode === 'live' ? 'CSV model estimate' : 'Evaluated from local CSV';
     document.getElementById('alert-toast').classList.remove('hidden');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => document.getElementById('alert-toast').classList.add('hidden'), 6000);
@@ -1343,7 +1343,7 @@
       const live = buildLiveStateNow();
       if (!live) return;
       const place = live.loc ? live.loc.name : 'the local station';
-      msg = `Live ML real-time weather prediction for ${place}, trained on ${bootstrap.filename}. At ${live.timeLabel}, predicted temperature is ${fmtTemp(live.cur.tem)}, humidity ${live.cur.hum} percent, PM2.5 ${live.cur.pm2_5}, and CO2 ${live.cur.co2} ppm.`;
+      msg = `Experimental CSV model estimate for ${place}, trained on ${bootstrap.filename}. This is not live weather. At ${live.timeLabel}, predicted temperature is ${fmtTemp(live.cur.tem)}, humidity ${live.cur.hum} percent, PM2.5 ${live.cur.pm2_5}, and CO2 ${live.cur.co2} ppm.`;
     } else {
       const dayRows = getActiveDayRecords();
       const latest = dayRows[dayRows.length - 1];
@@ -1362,7 +1362,7 @@
   document.getElementById('btn-test-alert').addEventListener('click', () => {
     const active = evaluateAlerts()[0] || {
       event: 'CSV ML Test Alert',
-      locationName: state.mode === 'live' ? 'Live ML Station' : state.activeDate,
+      locationName: state.mode === 'live' ? 'CSV Model Estimate' : state.activeDate,
       headline: `Alert system verified on ${bootstrap.filename}`,
     };
     showToast(active);
@@ -1426,7 +1426,7 @@
     navigator.serviceWorker.register('/sw.js').catch(() => {});
   }
 
-  // Real-time ticker: updates live ML predictions every 5 seconds in Live ML mode
+  // Demo ticker: reevaluates the CSV model estimate every 5 seconds
   setInterval(() => {
     if (state.mode === 'live') {
       renderOverviewHero();

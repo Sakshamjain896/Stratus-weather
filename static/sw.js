@@ -1,4 +1,4 @@
-const STATIC_CACHE = 'stratus-py-static-v8';
+const STATIC_CACHE = 'stratus-py-static-v9';
 const PRECACHE_URLS = [
   '/static/styles.css',
   '/static/app.js',

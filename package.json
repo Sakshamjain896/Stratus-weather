@@ -1,13 +1,13 @@
 {
-  "name": "react-example",
+  "name": "stratus-wf",
   "private": true,
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "python3 app.py",
-    "start": "python3 app.py",
-    "build": "python3 -m py_compile app.py weather_math.py weather_service.py ui_renderer.py tests/test_weather.py",
-    "lint": "python3 -m py_compile app.py weather_math.py weather_service.py ui_renderer.py tests/test_weather.py"
+    "dev": "tsx server.ts",
+    "start": "tsx server.ts",
+    "build": "vite build",
+    "lint": "tsc --noEmit"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
@@ -29,7 +29,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.21",
-    "esbuild": "^0.25.0",
+    "esbuild": "^0.28.0",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",

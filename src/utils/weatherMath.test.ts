@@ -15,28 +15,8 @@ import {
   windDegreesToCompass,
   type OwmForecastSlot,
 } from './weatherMath';
-import {
-  clearWeatherCache,
-  DEFAULT_ALERT_PREFERENCES,
-  getCachedWeather,
-  listCachedWeatherEntries,
-  saveWeatherToCache,
-  type StorageAdapter,
-} from './offlineCache';
+import { DEFAULT_ALERT_PREFERENCES } from './localPreferences';
 import type { WeatherDataPayload } from '../types/weather';
-
-function createMemoryStorage(): StorageAdapter {
-  const map = new Map<string, string>();
-  return {
-    getItem: (k) => map.get(k) ?? null,
-    setItem: (k, v) => {
-      map.set(k, v);
-    },
-    removeItem: (k) => {
-      map.delete(k);
-    },
-  };
-}
 
 test('temperature conversions and formatting are accurate', () => {
   assert.equal(celsiusToFahrenheit(0), 32);
@@ -46,7 +26,6 @@ test('temperature conversions and formatting are accurate', () => {
   assert.equal(formatTemp(20, 'F'), '68°F');
   assert.equal(formatTemp(20, 'F', false), '68°');
 });
-
 test('wind, pressure, visibility, compass, dew point, and UV helpers work properly', () => {
   assert.deepEqual(formatWindSpeed(10, 'C'), { value: '36', unitLabel: 'km/h' });
   assert.deepEqual(formatWindSpeed(10, 'F'), { value: '22', unitLabel: 'mph' });
@@ -63,7 +42,7 @@ test('wind, pressure, visibility, compass, dew point, and UV helpers work proper
   assert.equal(getUvCategory(11.2).label, 'Extreme');
 });
 
-test('aggregateOwmForecastToDaily produces a full 7-day trend from 3-hour OWM slots', () => {
+test('aggregateOwmForecastToDaily returns only days represented by OWM slots', () => {
   const baseUnix = Math.floor(new Date('2026-11-27T06:00:00Z').getTime() / 1000);
   const slots: OwmForecastSlot[] = [];
   for (let i = 0; i < 40; i++) {
@@ -84,13 +63,13 @@ test('aggregateOwmForecastToDaily produces a full 7-day trend from 3-hour OWM sl
   }
 
   const daily = aggregateOwmForecastToDaily(slots, 0);
-  assert.equal(daily.length, 7);
+  assert.equal(daily.length, 5);
   assert.equal(daily[0].dayName, 'Today');
   assert.ok(daily[0].tempMaxC >= daily[0].tempMinC);
   assert.equal(daily[0].precipProb, 40);
 });
 
-test('evaluateAlertRules merges official severe alerts with user threshold alerts', () => {
+test('evaluateAlertRules returns official advisories enabled by the user', () => {
   const samplePayload: WeatherDataPayload = {
     location: { id: 'miami-us', name: 'Miami', country: 'US', lat: 25.76, lon: -80.19 },
     current: {
@@ -159,59 +138,11 @@ test('evaluateAlertRules merges official severe alerts with user threshold alert
   };
 
   const alerts = evaluateAlertRules(samplePayload, DEFAULT_ALERT_PREFERENCES);
-  assert.equal(alerts.length, 4); // official + wind + heat + rain
+  assert.equal(alerts.length, 1);
   assert.ok(alerts.some((a) => a.event === 'Severe Thunderstorm Watch'));
-  assert.ok(alerts.some((a) => a.event === 'High Wind Threshold Exceeded'));
-  assert.ok(alerts.some((a) => a.event === 'High Temperature Threshold Alert'));
-  assert.ok(alerts.some((a) => a.event === 'High Precipitation Probability'));
 
   const spoken = buildSpokenForecastSummary(samplePayload, 'F');
   assert.ok(spoken.includes('Miami'));
   assert.ok(spoken.includes('degrees Fahrenheit'));
   assert.ok(spoken.includes('Severe Thunderstorm Watch'));
-});
-
-test('offline cache saves, retrieves with isFromCache flag, lists, and clears entries', () => {
-  const storage = createMemoryStorage();
-  const mockPayload: WeatherDataPayload = {
-    location: { id: 'tokyo-jp', name: 'Tokyo', country: 'JP', lat: 35.6762, lon: 139.6503 },
-    current: {
-      tempC: 16,
-      feelsLikeC: 15,
-      tempMinC: 11,
-      tempMaxC: 18,
-      humidity: 55,
-      pressureHpa: 1018,
-      windSpeedMs: 4,
-      windDeg: 45,
-      visibilityMeters: 10000,
-      uvIndex: 4,
-      dewPointC: 7,
-      cloudsPct: 20,
-      conditionCode: 'partly-cloudy',
-      conditionLabel: 'Partly Cloudy',
-      conditionDescription: 'few clouds',
-      sunriseUnix: 1700000000,
-      sunsetUnix: 1700040000,
-      timezoneOffsetSec: 32400,
-      observedAtUnix: 1700020000,
-    },
-    hourly: [],
-    daily: [],
-    alerts: [],
-    provider: 'openweathermap',
-    owmTilesAvailable: false,
-    fetchedAtIso: '2026-11-27T12:00:00.000Z',
-  };
-
-  saveWeatherToCache(mockPayload, storage);
-  const hit = getCachedWeather(35.6762, 139.6503, storage);
-  assert.ok(hit);
-  assert.equal(hit.location.name, 'Tokyo');
-  assert.equal(hit.isFromCache, true);
-  assert.equal(listCachedWeatherEntries(storage).length, 1);
-
-  clearWeatherCache(storage);
-  assert.equal(getCachedWeather(35.6762, 139.6503, storage), null);
-  assert.equal(listCachedWeatherEntries(storage).length, 0);
 });

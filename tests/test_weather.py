@@ -134,7 +134,7 @@ class TestWeatherCSV(unittest.TestCase):
             self.assertEqual(res.status, 200)
             self.assertIn('id="sensor-dataset"', home_html)
             self.assertIn('id="ml-forecast"', home_html)
-            self.assertIn("Live ML Station (CSV-Trained)", home_html)
+            self.assertIn("Experimental CSV Model Estimate", home_html)
             self.assertIn("Weather-selected-columns.csv", home_html)
             self.assertNotIn("Forecast &amp; CSV Views", home_html)
 

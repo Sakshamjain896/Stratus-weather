@@ -49,7 +49,9 @@ export function useNotifications() {
 
   const dispatchAlertNotification = useCallback(
     async (alert: WeatherAlert, options?: { force?: boolean; allowBrowserPush?: boolean }) => {
-      const dedupeKey = `${alert.id}-${alert.locationName}`;
+      // Include the active threshold/value so adjusting a slider can surface a
+      // newly applicable alert even when the alert type was active before.
+      const dedupeKey = `${alert.id}-${alert.locationName}-${alert.headline}`;
       if (!options?.force && sentIdsRef.current.has(dedupeKey)) {
         return;
       }

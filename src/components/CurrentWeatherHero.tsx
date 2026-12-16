@@ -3,7 +3,7 @@ import { RefreshCw, Volume2, VolumeX } from 'lucide-react';
 import type { TempUnit, WeatherDataPayload } from '../types/weather';
 import {
   buildSpokenForecastSummary,
-  formatCacheAge,
+  formatUpdateAge,
   formatLocalTime,
   formatPressure,
   formatTemp,
@@ -57,10 +57,14 @@ export const CurrentWeatherHero: React.FC<CurrentWeatherHeroProps> = ({
 
   const providerLabel =
     weather.provider === 'openweathermap'
-      ? 'OpenWeatherMap Live'
+      ? !isOnline
+        ? 'Source: OpenWeatherMap'
+        : 'OpenWeatherMap live'
       : weather.provider === 'open-meteo'
-        ? 'Live Meteorological Feed'
-        : 'Offline / Simulated Station';
+        ? !isOnline
+          ? 'Source: Open-Meteo'
+          : 'Open-Meteo live'
+        : 'Offline forecast';
 
   return (
     <section
@@ -92,7 +96,11 @@ export const CurrentWeatherHero: React.FC<CurrentWeatherHeroProps> = ({
               <span aria-hidden="true">·</span>
               <span>Local {formatLocalTime(current.observedAtUnix, current.timezoneOffsetSec)}</span>
               <span aria-hidden="true">·</span>
-              <span>{weather.isFromCache || !isOnline ? `Cached · ${formatCacheAge(weather.fetchedAtIso)}` : formatCacheAge(weather.fetchedAtIso)}</span>
+              <span role="status">
+                {!isOnline
+                  ? `Last update · ${formatUpdateAge(weather.fetchedAtIso)}`
+                  : `Live · ${formatUpdateAge(weather.fetchedAtIso)}`}
+              </span>
               <span aria-hidden="true">·</span>
               <span>{providerLabel}</span>
             </p>
@@ -279,7 +287,7 @@ export const CurrentWeatherHero: React.FC<CurrentWeatherHeroProps> = ({
             <span className="font-mono-tabular text-xs text-slate-500 dark:text-slate-400">%</span>
           </p>
           <p data-muted="true" className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            {current.cloudsPct < 25 ? 'Mostly clear' : current.cloudsPct < 70 ? 'Scattered' : 'Dense canopy'}
+            {current.cloudsPct < 25 ? 'Mostly clear' : current.cloudsPct < 70 ? 'Partly cloudy' : 'Mostly cloudy'}
           </p>
         </div>
       </div>

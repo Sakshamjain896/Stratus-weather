@@ -465,11 +465,11 @@ def render_dashboard_html(
             <div>
               <h1 id="current-weather-heading" class="hero-title">{html.escape(ov['title'])}</h1>
               <p id="hero-meta" class="meta-line" data-muted="true">
-                {html.escape(ov['filename'])} · Trained on {int(csv_state['validRows'])} rows · <span class="mono">{html.escape(ov['time'])}</span> · {'Live ML Real-Time Inference (No External API)' if use_live else 'Historical CSV Day'}
+                {html.escape(ov['filename'])} · Trained on {int(csv_state['validRows'])} rows · <span class="mono">{html.escape(ov['time'])}</span> · {'Experimental CSV model estimate · not live weather' if use_live else 'Historical CSV Day'}
               </p>
             </div>
             <div class="hero-actions">
-              <span class="live-pill mono" id="live-mode-badge">{'● LIVE ML' if use_live else 'HISTORICAL'}</span>
+              <span class="live-pill mono" id="live-mode-badge">{'MODEL DEMO' if use_live else 'HISTORICAL'}</span>
               <button type="button" id="btn-read-aloud" class="btn-subtle" aria-pressed="false">Read Aloud</button>
             </div>
           </div>
@@ -536,7 +536,7 @@ def render_dashboard_html(
         <!-- Recent Sensor Intervals -->
         <div class="hourly-section">
           <div class="hourly-head">
-            <h2 id="intervals-heading" class="section-subhead">{'Next 24 Hours (Live ML Forecast)' if use_live else f"Recorded Sensor Intervals ({html.escape(ov['dateLabel'])})"}</h2>
+            <h2 id="intervals-heading" class="section-subhead">{'Next 24 Hours (Experimental CSV Estimate)' if use_live else f"Recorded Sensor Intervals ({html.escape(ov['dateLabel'])})"}</h2>
             <span id="intervals-sub" class="muted-xs" data-muted="true">{'Predicted hourly conditions from trained CSV Ridge models' if use_live else '10-minute CSV readings (newest first)'}</span>
           </div>
           <div id="hourly-strip" class="hourly-strip" role="list" aria-label="Recent CSV sensor readings">
@@ -545,11 +545,12 @@ def render_dashboard_html(
         </div>
       </section>
 
-    <!-- Row 2: 7-Day ML Trend or Daily CSV Trend -->
+    <!-- Row 2: CSV Model Estimate or Daily CSV Trend -->
     <section id="trends" aria-labelledby="seven-day-heading" class="panel" data-surface="panel">
       <div class="panel-header-wrap">
         <div>
-          <h2 id="seven-day-heading" class="panel-title">{'7-Day ML Temperature Trend' if use_live else 'Daily CSV Temperature Trend'}</h2>
+          <h2 id="seven-day-heading" class="panel-title">{'7-Day CSV Model Estimate' if use_live else 'Daily CSV Temperature Trend'}</h2>
+          {'<p class="muted-xs">Experimental pattern inferred from historical sensor rows; this is not a city weather forecast.</p>' if use_live else ''}
           <p id="trend-subtitle" class="muted-xs" data-muted="true">{'Predicted highs, lows, and humidity across the next 7 days from trained CSV Ridge models' if use_live else f"Daily highs, lows, and average humidity across {len(daily)} recorded days in {html.escape(ov['filename'])}"}</p>
         </div>
         <div class="trend-controls">

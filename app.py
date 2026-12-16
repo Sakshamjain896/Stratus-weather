@@ -241,7 +241,7 @@ class StratusRequestHandler(BaseHTTPRequestHandler):
 def run_server() -> None:
     parser = argparse.ArgumentParser(description="Stratus Weather Pure Python CSV Server")
     parser.add_argument("--host", default=os.environ.get("HOST", "0.0.0.0"))
-    parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", "3000")))
+    parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", "3002")))
     args, _ = parser.parse_known_args()
 
     server = ReusableThreadingHTTPServer((args.host, args.port), StratusRequestHandler)
